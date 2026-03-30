@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { chromium } from 'playwright';
+import { chromiumInstaller, type ChromiumInstaller } from './browser.js';
 import {
   StorybookData as StorybookDataV3,
   getComponentList as getComponentListV3,
@@ -40,8 +41,9 @@ export class StorybookMCPServer {
   private server: Server;
   private storybookUrl: string;
   private customTools: CustomTool[] = [];
+  private chromiumInstaller: ChromiumInstaller;
 
-  constructor() {
+  constructor(installer: ChromiumInstaller = chromiumInstaller) {
     this.server = new Server(
       {
         name: 'storybook-mcp',
@@ -63,6 +65,8 @@ export class StorybookMCPServer {
     if (!this.storybookUrl) {
       throw new Error('STORYBOOK_URL environment variable is required');
     }
+
+    this.chromiumInstaller = installer;
 
     // Parse custom tools from environment variable
     this.parseCustomTools();
@@ -215,6 +219,18 @@ export class StorybookMCPServer {
     });
   }
 
+  async warmupBrowser() {
+    try {
+      await this.chromiumInstaller.ensureInstalled({ keepProcessAlive: false });
+    } catch (error) {
+      console.error(
+        `Failed to warm up Chromium installation: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   // get component list
   private async getComponentList() {
     try {
@@ -255,6 +271,8 @@ export class StorybookMCPServer {
 
       const results: { [componentName: string]: string } = {};
       const errors: { [componentName: string]: string } = {};
+
+      await this.chromiumInstaller.ensureInstalled();
 
       // use Playwright to get page content
       const browser = await chromium.launch({ headless: true });
@@ -336,6 +354,8 @@ export class StorybookMCPServer {
   // execute custom tool
   private async executeCustomTool(customTool: CustomTool, args: any) {
     try {
+      await this.chromiumInstaller.ensureInstalled();
+
       const browser = await chromium.launch({ headless: true });
 
       try {

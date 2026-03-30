@@ -36,6 +36,8 @@ Add the following configuration to MCP settings:
 }
 ```
 
+`storybook-mcp` starts immediately and installs Chromium in the background the first time it runs. If you want to preinstall the browser ahead of time, run `npx -y storybook-mcp@latest install-browser`. Until that download finishes, the first browser-backed tool call can take longer.
+
 ### Environment Variables
 
 - `STORYBOOK_URL` (required): The URL to your Storybook's index.json file
@@ -167,7 +169,7 @@ The server works with any Storybook that exposes an `index.json` file(v3 is `sto
 
 1. Clone the repository
 2. Install dependencies: `yarn install`
-3. Install Playwright browsers: `npx playwright install chromium`
+3. Install Playwright browsers: `yarn install:browser`
 4. Set the environment variable: `export STORYBOOK_URL="your-storybook-url"`
 5. Run in development mode: `yarn dev`
 
@@ -188,7 +190,7 @@ yarn test
 ## Requirements
 
 - Node.js 18.0.0 or higher
-- Chromium browser (automatically installed with Playwright)
+- Chromium browser installed by Playwright
 
 ## Error Handling
 
