@@ -25,7 +25,7 @@
     "test": "vitest run",
     "test:watch": "vitest --watch",
     "prepublishOnly": "npm run build",
-    "postinstall": "if [ \"$CI\" != \"true\" ]; then npx playwright install chromium --with-deps; fi",
+    "postinstall": "playwright install chromium",
     "link": "npm link",
     "unlink": "npm unlink",
     "commit": "yarn git-cz"
