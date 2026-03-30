@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { ChromiumInstaller } from '../src/browser.js';
 
 const { mockPage, mockBrowser, mockChromiumLaunch } = vi.hoisted(() => {
   const page = {
@@ -29,6 +30,7 @@ vi.mock('playwright', () => {
   return {
     chromium: {
       launch: mockChromiumLaunch,
+      executablePath: vi.fn(() => '/mock/chromium'),
     },
   };
 });
@@ -69,6 +71,18 @@ describe('StorybookMCPServer', () => {
     resetPlaywrightMocks();
   });
 
+  const createInstaller = () =>
+    new ChromiumInstaller({
+      chromium: {
+        executablePath: () => '/mock/chromium',
+      },
+      existsSync: () => true,
+      spawn: vi.fn() as any,
+      execPath: process.execPath,
+      env: process.env,
+      resolvePlaywrightCliPath: () => '/mock/playwright/cli.js',
+    });
+
   it('should throw if STORYBOOK_URL is not set', () => {
     process.env.STORYBOOK_URL = '';
     expect(() => new StorybookMCPServer()).toThrow(/STORYBOOK_URL/);
@@ -76,6 +90,22 @@ describe('StorybookMCPServer', () => {
 
   it('should instantiate with STORYBOOK_URL', () => {
     expect(() => new StorybookMCPServer()).not.toThrow();
+  });
+
+  it('warmupBrowser should swallow Chromium install failures', async () => {
+    const installer = {
+      ensureInstalled: vi.fn().mockRejectedValue(new Error('install failed')),
+    } as unknown as ChromiumInstaller;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const server = new StorybookMCPServer(installer);
+
+    await expect(server.warmupBrowser()).resolves.toBeUndefined();
+    expect(installer.ensureInstalled).toHaveBeenCalledWith({ keepProcessAlive: false });
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Failed to warm up Chromium installation: install failed',
+    );
+
+    errorSpy.mockRestore();
   });
 
   it('getComponentList should return unique sorted components for v3', async () => {
@@ -170,8 +200,11 @@ describe('StorybookMCPServer', () => {
       ok: true,
       json: async () => mockData,
     } as any);
-    const server = new StorybookMCPServer();
+    const installer = createInstaller();
+    const ensureInstalledSpy = vi.spyOn(installer, 'ensureInstalled');
+    const server = new StorybookMCPServer(installer);
     const result = await (server as any).getComponentsProps(['Button']);
+    expect(ensureInstalledSpy).toHaveBeenCalledTimes(1);
     expect(result.content[0].text).toContain('<tr><td>prop</td></tr>');
     expect(result.content[0].text).toContain('### Button');
   });
@@ -208,8 +241,11 @@ describe('StorybookMCPServer', () => {
       ok: true,
       json: async () => mockData,
     } as any);
-    const server = new StorybookMCPServer();
+    const installer = createInstaller();
+    const ensureInstalledSpy = vi.spyOn(installer, 'ensureInstalled');
+    const server = new StorybookMCPServer(installer);
     const result = await (server as any).getComponentsProps(['Button']);
+    expect(ensureInstalledSpy).toHaveBeenCalledTimes(1);
     expect(result.content[0].text).toContain('<tr><td>prop</td></tr>');
     expect(result.content[0].text).toContain('### Button');
   });
@@ -226,7 +262,7 @@ describe('StorybookMCPServer', () => {
       ok: true,
       json: async () => mockData,
     } as any);
-    const server = new StorybookMCPServer();
+    const server = new StorybookMCPServer(createInstaller());
     const result = await (server as any).getComponentsProps(['Button', 'Input']);
     expect(result.content[0].text).toContain('### Button');
     expect(result.content[0].text).toContain('### Input');
@@ -253,7 +289,7 @@ describe('StorybookMCPServer', () => {
       ok: true,
       json: async () => mockData,
     } as any);
-    const server = new StorybookMCPServer();
+    const server = new StorybookMCPServer(createInstaller());
     const result = await (server as any).getComponentsProps(['Missing']);
     expect(result.content[0].text).toContain('Component "Missing" not found in Storybook');
   });
@@ -270,14 +306,16 @@ describe('StorybookMCPServer', () => {
       json: async () => mockData,
     } as any);
     mockPage.goto.mockRejectedValueOnce(new Error('navigation timeout'));
-    const server = new StorybookMCPServer();
+    const server = new StorybookMCPServer(createInstaller());
     const result = await (server as any).getComponentsProps(['Button']);
     expect(result.content[0].text).toContain('navigation timeout');
   });
 
   it('executeCustomTool should serialize array results', async () => {
     mockPage.evaluate.mockResolvedValueOnce(['IconA', 'IconB']);
-    const server = new StorybookMCPServer();
+    const installer = createInstaller();
+    const ensureInstalledSpy = vi.spyOn(installer, 'ensureInstalled');
+    const server = new StorybookMCPServer(installer);
     const customTool = {
       name: 'getIconList',
       description: 'Fetch icons',
@@ -286,6 +324,7 @@ describe('StorybookMCPServer', () => {
       handler: "['IconA','IconB']",
     };
     const result = await (server as any).executeCustomTool(customTool, {});
+    expect(ensureInstalledSpy).toHaveBeenCalledTimes(1);
     expect(result.content[0].text).toBe('IconA\nIconB');
     expect(mockPage.goto).toHaveBeenCalledWith(customTool.page, {
       waitUntil: 'domcontentloaded',
@@ -294,7 +333,7 @@ describe('StorybookMCPServer', () => {
 
   it('executeCustomTool should surface handler errors', async () => {
     mockPage.evaluate.mockRejectedValueOnce(new Error('bad handler'));
-    const server = new StorybookMCPServer();
+    const server = new StorybookMCPServer(createInstaller());
     const customTool = {
       name: 'brokenTool',
       description: 'Fails',
